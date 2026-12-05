@@ -19,14 +19,14 @@ const mappers = { // https://www.nesdev.org/wiki/Mapper
 const args = process.argv.slice(2);
 
 if (args.includes('-h')) {
-    console.log(`usage: node build.js [-h] [-v] [-m<${Object.keys(mappers).join('|')}>] [-a] [-s] [-k] [-w] [-e] [-- (ca65 args)]
+    console.log(`usage: node build.js [-h] [-v] [-m<${Object.keys(mappers).join('|')}>] [-a] [-s] [-k] [-e] [-w] [-- (ca65 args)]
 
 -m  mapper
 -a  faster aeppoz + press select to end game
 -s  disable highscores/SRAM
 -k  Famicom Keyboard support
--w  force WASM compiler
 -e  everdrive nestrischamps support
+-w  force WASM compiler
 -c  force PNG to CHR conversion
 -o  override autodetect mmc1 header with cnrom
 -t  run tests (requires cargo)
@@ -84,14 +84,14 @@ if (args.includes('-s')) {
     console.log('highscore saving disabled');
 }
 
-if (args.includes('-e')) {
-    compileFlags.push('-D', 'ED2NTC=1');
-    console.log('everdrive nestrischamps enabled');
-}
-
 if (args.includes('-o')) {
     compileFlags.push('-D', 'CNROM_OVERRIDE=1');
     console.log('cnrom override for autodetect');
+}
+
+if (args.includes('-e')) {
+    compileFlags.push('-D', 'ED2NTC=1');
+    console.log('everdrive nestrischamps enabled');
 }
 
 // pass additional arguments to ca65
@@ -106,6 +106,7 @@ console.log();
 // build / compress nametables
 
 console.time('nametables');
+process.env['GYM_FLAGS'] = compileFlags.join(' ');
 require('./src/nametables/build');
 console.timeEnd('nametables');
 
@@ -232,3 +233,5 @@ if (args.includes('-T')) {
     console.log(`\nrunning single test: ${singleTest}`);
     execArgs('cargo', [...'run --release --manifest-path tests/Cargo.toml -- -T'.split(' '), singleTest]);
 }
+
+require('./tools/disasm');

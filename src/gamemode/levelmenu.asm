@@ -69,8 +69,7 @@ levelMenuLinecapInfo:
         sta PPUADDR
         lda #$FA
         sta PPUADDR
-        jsr render_linecap_level_lines
-        rts
+        jmp render_linecap_level_lines
 
 gameMode_levelMenu_processPlayer1Navigation:
         ; this copying is an artefact of the original
@@ -189,13 +188,12 @@ makeNotReady:
         rts
 
 levelControl:
-        lda levelControlMode
-        jsr switch_s_plus_2a
-        .addr   levelControlNormal
-        .addr   levelControlCustomLevel
-        .addr   levelControlHearts
-        .addr   levelControlClearHighScores
-        .addr   levelControlClearHighScoresConfirm
+        branchTo levelControlMode, \
+            levelControlNormal, \
+            levelControlCustomLevel, \
+            levelControlHearts, \
+            levelControlClearHighScores, \
+            levelControlClearHighScoresConfirm
 
 levelControlClearHighScores:
         lda #$20
@@ -430,7 +428,7 @@ levelControlNormal:
         ldx classicLevel
         lda levelToSpriteXOffset,x
         sta spriteXOffset
-        jsr loadSpriteIntoOamStaging
+        jmp loadSpriteIntoOamStaging
 @ret:
         rts
 
@@ -463,7 +461,7 @@ levelMenuRenderHearts:
         beq @skipCursor
         lda #$1F
         sta spriteIndexInOamContentLookup
-        jsr loadSpriteIntoOamStaging
+        jmp loadSpriteIntoOamStaging
 @skipCursor:
         rts
 
@@ -477,7 +475,7 @@ levelMenuRenderReady:
         sta spriteXOffset
         lda #$20
         sta spriteIndexInOamContentLookup
-        jsr loadSpriteIntoOamStaging
+        jmp loadSpriteIntoOamStaging
 @notReady:
         rts
 

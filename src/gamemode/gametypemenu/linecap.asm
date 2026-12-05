@@ -69,8 +69,7 @@ linecapMenuRenderSprites:
         sta spriteXOffset
         lda #$1D
         sta spriteIndexInOamContentLookup
-        jsr loadSpriteIntoOamStaging
-        rts
+        jmp loadSpriteIntoOamStaging
 
 linecapMenuControls:
         lda #BUTTON_DOWN
@@ -100,15 +99,13 @@ linecapMenuControls:
         sta linecapCursorIndex
 @upEnd:
 
-        jsr linecapMenuControlsLR
-        rts
+        jmp linecapMenuControlsLR
 
 linecapMenuControlsLR:
-        lda linecapCursorIndex
-        jsr switch_s_plus_2a
-        .addr   linecapMenuControlsWhen
-        .addr   linecapMenuControlsLinesLevel
-        .addr   linecapMenuControlsHow
+        branchTo linecapCursorIndex, \
+            linecapMenuControlsWhen, \
+            linecapMenuControlsLinesLevel, \
+            linecapMenuControlsHow
 linecapMenuControlsWhen:
         lda newlyPressedButtons_player1
         and #BUTTON_LEFT|BUTTON_RIGHT
@@ -139,7 +136,7 @@ linecapMenuControlsLinesLevel:
         lda linecapWhen
         bne linecapMenuControlsAdjLinesDown
         lda #$FF
-        jsr linecapMenuControlsAdjLevel
+        jmp linecapMenuControlsAdjLevel
 @notLeft:
         rts
 

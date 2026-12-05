@@ -4,19 +4,19 @@ playState_prepareNext:
         bne @checkBType
         lda completedRow+3
         cmp #$13
-        bne @endOfEndingCode
-        jsr typeBEndingStuff
-        rts
+        bne endOfEndingCode
+        jmp typeBEndingStuff
 
         ; bTypeGoalCheck
 @checkBType:
         cmp #MODE_TYPEB
-        bne @endOfEndingCode
+        bne endOfEndingCode
         lda lines
-        bne @endOfEndingCode
+        bne endOfEndingCode
 
         jsr typeBEndingStuff
 
+addBTypeBonus:
         ; patch levelNumber with score multiplier
         ldx levelNumber
         stx tmp3 ; and save a copy
@@ -39,7 +39,7 @@ playState_prepareNext:
         sta levelNumber
 
         rts
-@endOfEndingCode:
+endOfEndingCode:
 
         lda linecapState
         cmp #LINECAP_HALT
@@ -77,8 +77,7 @@ typeBEndingStuffEnd:
         lda #$0A ; playState_checkStartGameOver
         sta playState
         lda #$30
-        jsr sleep_gameplay_nextSprite
-        rts
+        jmp sleep_gameplay_nextSprite
 
 sleep_gameplay_nextSprite:
         sta sleepCounter

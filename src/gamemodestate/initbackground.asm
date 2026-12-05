@@ -56,7 +56,6 @@ gameModeState_initGameBackground:
         lda #$01
         sta playState
         inc gameModeState ; 1
-        lda #0 ; acc should not be equal
         rts
 
 scoringBackground:
@@ -117,9 +116,7 @@ scoringBackground:
         lda highscores+highScoreNameLength+2
         jsr twoDigsToPPU
         lda highscores+highScoreNameLength+3
-        jsr twoDigsToPPU
-
-        rts
+        jmp twoDigsToPPU
 
 @otherTopScore:
         ldx highscores+highScoreNameLength
@@ -134,7 +131,7 @@ scoringBackground:
         lda highscores+highScoreNameLength+2
         jsr twoDigsToPPU
         lda highscores+highScoreNameLength+3
-        jsr twoDigsToPPU
+        jmp twoDigsToPPU
 @skipTop:
         rts
 
@@ -146,7 +143,7 @@ debugNametableUI:
         beq @notDebug
         jsr bulkCopyToPpu
         .addr savestate_nametable
-        jsr saveSlotNametablePatch
+        jmp saveSlotNametablePatch
 @notDebug:
         rts
 
