@@ -236,9 +236,12 @@ highScoreEntryActive: .res 1  ; $064A
     .res $C
 .endif
 
-.if ED2NTC
-ntcRequest: .res 1 ; $064B Used by NestrisChamps to request data via everdrive edlink
-    .res $34
+.if ED2NTC = 1
+cachedInputFromEverdrive: .res 1 ; $064B
+cachedInputFlag: .res 1          ; $064C
+everdrivePlayerId: .res 1        ; $064D
+everdriveIdleTimer: .res 1       ; $064E
+    .res $31
 .else
     .res $35
 .endif
