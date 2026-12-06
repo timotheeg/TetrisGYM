@@ -165,7 +165,11 @@ sendNTCData:
         lda     heldButtons_player1
         sta     FIFO_DATA
 
-        ; [8] frameType: $01 = field when vramRow < $14 and playState != $04
+        ; [8] frameType: $01 = field only during gameplay (gameMode == 4)
+        ;     when vramRow < $14 and playState != $04
+        lda     gameMode
+        cmp     #$04
+        bne     @sendState
         ldx     vramRow
         cpx     #$14
         bcs     @sendState
