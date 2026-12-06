@@ -236,7 +236,15 @@ highScoreEntryActive: .res 1  ; $064A
     .res $C
 .endif
 
+.if ED2NTC = 1
+cachedInputFromEverdrive: .res 1 ; $064B
+cachedInputFlag: .res 1          ; $064C
+everdrivePlayerId: .res 1        ; $064D
+everdriveIdleTimer: .res 1       ; $064E
+    .res $31
+.else
     .res $35
+.endif
 
 musicStagingSq1Lo: .res 1 ; $0680
 musicStagingSq1Hi: .res 1 ; $0681
@@ -360,12 +368,6 @@ qualFlag: .res 1
 palFlag: .res 1
 .if KEYBOARD = 1
 keyboardFlag: .res 1
-.endif
-.if ED2NTC = 1
-cachedInputFromEverdrive: .res 1
-cachedInputFlag: .res 1
-everdrivePlayerId: .res 1
-everdriveIdleTimer: .res 1
 .endif
 
 ; ... $7FF

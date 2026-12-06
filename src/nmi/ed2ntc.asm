@@ -22,7 +22,7 @@
 ;
 ; etc...
 
-; FIFO_DATA reads unpredictable value when FIFO_STATUS != FIFO_PENDING
+; FIFO_DATA reads unpredictable value when FIFO_STATUS bit 7 is set
 FIFO_DATA       = $40F0
 FIFO_STATUS     = $40F1
 
@@ -45,6 +45,13 @@ ED_IDLE_TIMEOUT         = 60
 messageHeader:
         ; $2B = "+". $22 = CMD_USB_WR
         .byte   $2B, $2B ^ $FF, $22, $22 ^ $FF
+
+; Wait until FPGA FIFO has a byte ready for CPU (bit 7 clear) and read it
+readFifoByte:
+        lda     FIFO_STATUS
+        bmi     readFifoByte
+        lda     FIFO_DATA
+        rts
 
 ; ---------------------------------------------------------------------------
 ; Poll EverDrive FIFO once per frame (outside NMI) and dispatch command:
@@ -72,14 +79,14 @@ sendNTCData:
 @checkPlayerTag:
         cmp     #CMD_SET_PLAYER_TAG
         bne     @checkSendInput
-        lda     FIFO_DATA
+        jsr     readFifoByte
         sta     everdrivePlayerId
         rts
 
 @checkSendInput:
         cmp     #CMD_SEND_INPUT
         bne     @ret
-        lda     FIFO_DATA
+        jsr     readFifoByte
         sta     cachedInputFromEverdrive
         lda     #$01
         sta     cachedInputFlag
@@ -123,28 +130,22 @@ sendNTCData:
         lda     frameCounter+1
         sta     FIFO_DATA
 
-        ; [4] (ntcGameStart << 4) | (gameMode & $0F)
-        lda     gameMode
-        and     #$0F
-        sta     tmp1
+        ; [4] (ntcGameStart << 4) | gameMode
         lda     ntcGameStart
         asl
         asl
         asl
         asl
-        ora     tmp1
+        ora     gameMode
         sta     FIFO_DATA
 
-        ; [5] (gameModeState << 4) | (playState & $0F)
-        lda     playState
-        and     #$0F
-        sta     tmp1
+        ; [5] (gameModeState << 4) | playState
         lda     gameModeState
         asl
         asl
         asl
         asl
-        ora     tmp1
+        ora     playState
         sta     FIFO_DATA
 
         ; [6] flags: bit 0 = palFlag, bit 1 = invisibleFlag, bit 2 = hideNextPiece
@@ -277,9 +278,9 @@ readySeed:
         beq     @setSeedAndReset
 
         ; drain the 3 seed bytes so FIFO never desyncs
-        lda     FIFO_DATA
-        lda     FIFO_DATA
-        lda     FIFO_DATA
+        jsr     readFifoByte
+        jsr     readFifoByte
+        jsr     readFifoByte
         rts
 
 @setSeedAndReset:
@@ -294,12 +295,17 @@ readySeed:
         lda     #MODE_SEED
         sta     practiseType
 
+        ; clear stale READY flag while preserving hearts count
+        lda     heartsAndReady
+        and     #$0F
+        sta     heartsAndReady
+
         ; seed from controller
-        lda     FIFO_DATA
+        jsr     readFifoByte
         sta     set_seed_input
-        lda     FIFO_DATA
+        jsr     readFifoByte
         sta     set_seed_input+1
-        lda     FIFO_DATA
+        jsr     readFifoByte
         sta     set_seed_input+2
 
         ; ready 18
