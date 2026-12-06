@@ -71,6 +71,17 @@ checkForNmi:
 nmiLoopMidpoint:
         beq checkForNmi
 
+.if ED2NTC = 1
+        lda cachedInputFlag
+        beq @noCachedInput
+        lda #$00
+        sta cachedInputFlag
+        lda cachedInputFromEverdrive
+        sta heldButtons_player1
+        sta newlyPressedButtons_player1
+@noCachedInput:
+.endif
+
 .if KEYBOARD = 1
 ; Read Family BASIC Keyboard
         jsr pollKeyboard

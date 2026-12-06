@@ -1,47 +1,102 @@
-EMU_UNKNOWN :=  $40
-FIFO_PENDING := $41
-FIFO_IDLE :=    $C1
-CMD_SEND_V5_RAW := $45
+; note about everdrive's fifo queue
 
-V5_RAW_PAYLOAD_SIZE = $e1
+; sta, lda, cmp, or any operation that puts $40F0 or $C0F0 on the
+; address bus will be interpreted the same by the everdrive.
+; for example the following all have the same effect of transferring a byte to
+; the fifo queue:
+;
+; lda $01
+; sta $40F0
+;
+; lda $01
+; sta $C0F0
+;
+; lda $01
+; lda $40F0
+;
+; lda $01
+; lda $C0F0
+;
+; lda $01
+; and $C0F0
+;
+; etc...
 
 ; FIFO_DATA reads unpredictable value when FIFO_STATUS != FIFO_PENDING
-FIFO_DATA :=    $40f0
-FIFO_STATUS :=  $40f1
+FIFO_DATA       = $40F0
+FIFO_STATUS     = $40F1
+
+CMD_SEND_V5_SLICE       = $43
+CMD_SET_SEED            = $50
+CMD_SET_PLAYER_TAG      = $51
+CMD_SEND_INPUT          = $52
+
+SLICE_SIZE              = $34           ; 52 bytes
+SLICE_HEADER_HI         = $A5
+SLICE_HEADER_LO         = $5A
+SLICE_FOOTER_HI         = $5A
+SLICE_FOOTER_LO         = $A5
+
+V5_SLICE_STATE          = $00
+V5_SLICE_FIELD          = $01
+
+ED_IDLE_TIMEOUT         = 60
 
 messageHeader:
-        ; $2b = "+". $22 = CMD_USB_WR
-        .byte   $2b, $2b ^ $ff, $22, $22 ^ $ff
-
-receiveNTCRequest:
-        lda     FIFO_STATUS
-        cmp     #EMU_UNKNOWN
-        beq     @ret
-        cmp     #FIFO_IDLE
-        beq     @ret
-        lda     FIFO_DATA
-        sta     ntcRequest
-        jmp     receiveNTCRequest
-@ret:   rts
+        ; $2B = "+". $22 = CMD_USB_WR
+        .byte   $2B, $2B ^ $FF, $22, $22 ^ $FF
 
 ; ---------------------------------------------------------------------------
-; CMD_SEND_V5_RAW ($45): 225-byte unpacked V5 packet (~1,950 cycles total)
-;   [0]        gameStart << 4 | gameMode
-;   [1]        gameModeState << 4 | playState
-;   [2]        flags (bit 0 = palFlag, bit 1 = invisibleFlag, bit 2 = hideNextPiece)
-;   [3..22]    rowY, completedRow[4], lines[2], levelNumber, binScore[4],
-;              nextPiece, currentPiece, tetriminoX, tetriminoY,
-;              frameCounter[2], autorepeatX, heldButtons_player1
-;   [23..222]  raw playfield $0400 (200 bytes)
-;   [223..224] $55 $AA tail
+; Poll EverDrive FIFO once per frame (outside NMI) and dispatch command:
+;   $43 CMD_SEND_V5_SLICE  -> send 52-byte V5 slice packet
+;   $50 CMD_SET_SEED       -> read 3 seed bytes & reset to seed level menu
+;   $51 CMD_SET_PLAYER_TAG -> read 1 tile ID byte into everdrivePlayerId
+;   $52 CMD_SEND_INPUT     -> read 1 controller byte into cachedInputFromEverdrive
 ; ---------------------------------------------------------------------------
 sendNTCData:
-        lda     ntcRequest
-        cmp     #CMD_SEND_V5_RAW
-        beq     sendNTCDataV5Raw
+        lda     FIFO_STATUS
+        bmi     @idle                   ; FIFO_IDLE ($C1) or open bus ($FF)
+        lsr     a
+        bcc     @idle                   ; EMU_UNKNOWN ($40) or idle ($x0)
+
+        lda     #ED_IDLE_TIMEOUT
+        sta     everdriveIdleTimer
+
+        lda     FIFO_DATA
+        cmp     #CMD_SEND_V5_SLICE
+        beq     @sendV5Slice
+        cmp     #CMD_SET_SEED
+        bne     @checkPlayerTag
+        jmp     readySeed
+
+@checkPlayerTag:
+        cmp     #CMD_SET_PLAYER_TAG
+        bne     @checkSendInput
+        lda     FIFO_DATA
+        sta     everdrivePlayerId
         rts
 
-sendNTCDataV5Raw:
+@checkSendInput:
+        cmp     #CMD_SEND_INPUT
+        bne     @ret
+        lda     FIFO_DATA
+        sta     cachedInputFromEverdrive
+        lda     #$01
+        sta     cachedInputFlag
+        rts
+
+@idle:
+        lda     everdriveIdleTimer
+        beq     @ret
+        dec     everdriveIdleTimer
+        bne     @ret
+        lda     #$00
+        sta     everdrivePlayerId
+@ret:
+        rts
+
+@sendV5Slice:
+        ; EverDrive USB framing: 4-byte header + 16-bit LE payload length
         lda     messageHeader
         sta     FIFO_DATA
         lda     messageHeader+1
@@ -51,30 +106,48 @@ sendNTCDataV5Raw:
         lda     messageHeader+3
         sta     FIFO_DATA
 
-        lda     #V5_RAW_PAYLOAD_SIZE ; Length. 16 bit LE (225 bytes)
+        lda     #SLICE_SIZE             ; 52 bytes (16-bit LE)
         sta     FIFO_DATA
         lda     #$00
         sta     FIFO_DATA
 
-        ; [0] gameStart << 4 | gameMode
+        ; [0..1] HEADER: $A5, $5A
+        lda     #SLICE_HEADER_HI
+        sta     FIFO_DATA
+        lda     #SLICE_HEADER_LO
+        sta     FIFO_DATA
+
+        ; [2..3] frameCounter (16-bit LE)
+        lda     frameCounter
+        sta     FIFO_DATA
+        lda     frameCounter+1
+        sta     FIFO_DATA
+
+        ; [4] (ntcGameStart << 4) | (gameMode & $0F)
+        lda     gameMode
+        and     #$0F
+        sta     tmp1
         lda     ntcGameStart
         asl
         asl
         asl
         asl
-        ora     gameMode
+        ora     tmp1
         sta     FIFO_DATA
 
-        ; [1] gameModeState << 4 | playState
+        ; [5] (gameModeState << 4) | (playState & $0F)
+        lda     playState
+        and     #$0F
+        sta     tmp1
         lda     gameModeState
         asl
         asl
         asl
         asl
-        ora     playState
+        ora     tmp1
         sta     FIFO_DATA
 
-        ; [2] flags: bit0=palFlag, bit1=invisibleFlag, bit2=hideNextPiece
+        ; [6] flags: bit 0 = palFlag, bit 1 = invisibleFlag, bit 2 = hideNextPiece
         lda     #$00
         ldx     palFlag
         beq     :+
@@ -87,92 +160,166 @@ sendNTCDataV5Raw:
         ora     #$04
 :       sta     FIFO_DATA
 
-        ; [3..22] 20 zero-page state bytes
-        ldy     #$00
-@v5ZpLoop:
-        ldx     v5ZeroPageBytes,y
-        lda     $00,x
+        ; [7] heldButtons_player1
+        lda     heldButtons_player1
         sta     FIFO_DATA
-        iny
-        cpy     #v5ZeroPageBytesLength
-        bne     @v5ZpLoop
 
-        ; [23..222] raw playfield $0400 (200 bytes)
-        ldy     #(256-20)       ; use offset to prevent needing cpy
-@playfieldChunk:
-        ldx     multBy10Table - (256-20),y
-        lda     playfield,x
-        sta     FIFO_DATA
-        lda     playfield+1,x
-        sta     FIFO_DATA
-        lda     playfield+2,x
-        sta     FIFO_DATA
-        lda     playfield+3,x
-        sta     FIFO_DATA
-        lda     playfield+4,x
-        sta     FIFO_DATA
-        lda     playfield+5,x
-        sta     FIFO_DATA
-        lda     playfield+6,x
-        sta     FIFO_DATA
-        lda     playfield+7,x
-        sta     FIFO_DATA
-        lda     playfield+8,x
-        sta     FIFO_DATA
-        lda     playfield+9,x
-        sta     FIFO_DATA
-        lda     playfield+10,x
-        sta     FIFO_DATA
-        lda     playfield+11,x
-        sta     FIFO_DATA
-        lda     playfield+12,x
-        sta     FIFO_DATA
-        lda     playfield+13,x
-        sta     FIFO_DATA
-        lda     playfield+14,x
-        sta     FIFO_DATA
-        lda     playfield+15,x
-        sta     FIFO_DATA
-        lda     playfield+16,x
-        sta     FIFO_DATA
-        lda     playfield+17,x
-        sta     FIFO_DATA
-        lda     playfield+18,x
-        sta     FIFO_DATA
-        lda     playfield+19,x
-        sta     FIFO_DATA
-        iny
-        iny
-        bne     @playfieldChunk
+        ; [8] frameType: $01 = field when vramRow < $14 and playState != $04
+        ldx     vramRow
+        cpx     #$14
+        bcs     @sendState
+        lda     playState
+        cmp     #$04
+        beq     @sendState
+        jmp     @sendField
 
-        ; [223..224] $55 $AA tail
-        lda     #$55
+@sendState:
+        ; [8] frameType = V5_SLICE_STATE ($00)
+        lda     #V5_SLICE_STATE
         sta     FIFO_DATA
-        lda     #$AA
+
+        ; [9] rowY
+        lda     rowY
+        sta     FIFO_DATA
+        ; [10..13] completedRow[0..3]
+        lda     completedRow
+        sta     FIFO_DATA
+        lda     completedRow+1
+        sta     FIFO_DATA
+        lda     completedRow+2
+        sta     FIFO_DATA
+        lda     completedRow+3
+        sta     FIFO_DATA
+        ; [14..15] lines[0..1] (BCD LE)
+        lda     lines
+        sta     FIFO_DATA
+        lda     lines+1
+        sta     FIFO_DATA
+        ; [16] levelNumber
+        lda     levelNumber
+        sta     FIFO_DATA
+        ; [17..20] binScore[0..3] (32-bit LE)
+        lda     binScore
+        sta     FIFO_DATA
+        lda     binScore+1
+        sta     FIFO_DATA
+        lda     binScore+2
+        sta     FIFO_DATA
+        lda     binScore+3
+        sta     FIFO_DATA
+        ; [21..25] nextPiece, currentPiece, tetriminoX, tetriminoY, autorepeatX
+        lda     nextPiece
+        sta     FIFO_DATA
+        lda     currentPiece
+        sta     FIFO_DATA
+        lda     tetriminoX
+        sta     FIFO_DATA
+        lda     tetriminoY
+        sta     FIFO_DATA
+        lda     autorepeatX
+        sta     FIFO_DATA
+        ; [26..28] set_seed_input[0..2]
+        lda     set_seed_input
+        sta     FIFO_DATA
+        lda     set_seed_input+1
+        sta     FIFO_DATA
+        lda     set_seed_input+2
+        sta     FIFO_DATA
+        ; [29] heartsAndReady
+        lda     heartsAndReady
+        sta     FIFO_DATA
+
+        ; [30..49] 20 zero pad bytes
+        ldx     #20
+        lda     #$00
+@padLoop:
+        sta     FIFO_DATA
+        dex
+        bne     @padLoop
+        jmp     @sendFooter
+
+@sendField:
+        ; [8] frameType = V5_SLICE_FIELD ($01)
+        lda     #V5_SLICE_FIELD
+        sta     FIFO_DATA
+        ; [9] vramRow (0..19)
+        stx     FIFO_DATA
+
+        ; [10..49] 40 raw unpacked playfield bytes starting at multBy10Table[vramRow]
+        ldy     multBy10Table,x
+        .repeat 40, i
+        lda     playfield+i,y
+        sta     FIFO_DATA
+        .endrepeat
+
+@sendFooter:
+        ; [50..51] FOOTER: $5A, $A5
+        lda     #SLICE_FOOTER_HI
+        sta     FIFO_DATA
+        lda     #SLICE_FOOTER_LO
         sta     FIFO_DATA
         rts
 
-; Only zero page values are valid
-v5ZeroPageBytes:
-        .byte   rowY
-        .byte   completedRow
-        .byte   completedRow+1
-        .byte   completedRow+2
-        .byte   completedRow+3
-        .byte   lines
-        .byte   lines+1
-        .byte   levelNumber
-        .byte   binScore
-        .byte   binScore+1
-        .byte   binScore+2
-        .byte   binScore+3
-        .byte   nextPiece
-        .byte   currentPiece
-        .byte   tetriminoX
-        .byte   tetriminoY
-        .byte   frameCounter
-        .byte   frameCounter+1
-        .byte   autorepeatX
-        .byte   heldButtons_player1
-v5ZeroPageBytesEnd:
-v5ZeroPageBytesLength = v5ZeroPageBytesEnd-v5ZeroPageBytes
+readySeed:
+        ; ignore if game is active
+        lda     gameMode
+        cmp     #$04
+        bne     @setSeedAndReset
+
+        ; maybe topped out
+        lda     playState
+        cmp     #$0A
+        beq     @setSeedAndReset
+
+        ; maybe in high score entry screen
+        lda     gameModeState
+        cmp     #$03
+        beq     @setSeedAndReset
+
+        ; drain the 3 seed bytes so FIFO never desyncs
+        lda     FIFO_DATA
+        lda     FIFO_DATA
+        lda     FIFO_DATA
+        rts
+
+@setSeedAndReset:
+        ; clear stack
+        ldx     #$FF
+        txs
+
+        ; level select
+        lda     #$03
+        sta     gameMode
+
+        lda     #MODE_SEED
+        sta     practiseType
+
+        ; seed from controller
+        lda     FIFO_DATA
+        sta     set_seed_input
+        lda     FIFO_DATA
+        sta     set_seed_input+1
+        lda     FIFO_DATA
+        sta     set_seed_input+2
+
+        ; ready 18
+        lda     #8
+        sta     classicLevel
+
+        ; line cap on
+        lda     #1
+        sta     linecapFlag
+
+        ; default to classic level and double killscreen
+        lda     #0
+        sta     linecapHow
+        sta     linecapWhen
+        sta     levelControlMode
+
+        ; level 39
+        lda     #INITIAL_LINECAP_LEVEL
+        sta     linecapLevel
+
+        jmp     mainLoop
+
+.assert SLICE_SIZE = 52, error, "SLICE_SIZE must be 52 bytes"

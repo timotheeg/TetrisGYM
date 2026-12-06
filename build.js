@@ -200,7 +200,14 @@ if (fs.existsSync('tetris.map')) {
 
     false && console.log((memMap.match(/PRG_chunk\d+\s+0.+$/gm) || []).join('\n'));
 
-    const used = parseInt(memMap.match(/PRG_chunk1\s+\w+\s+\w+\s+(\w+)/)?.[1]??'', 16) + 0x100; // 0x100 for reset chunk
+    const segmentSize = (name) =>
+        parseInt(memMap.match(new RegExp(`${name}\\s+\\w+\\s+\\w+\\s+(\\w+)`))?.[1] ?? '0', 16);
+
+    const used =
+        segmentSize('PRG_chunk1') +
+        segmentSize('PRG_chunk2') +
+        1 + // $C0F0 PRG_Unused guard
+        0x100; // 0x100 for reset chunk (PRG_chunk3 + VECTORS)
 
     console.log(`${0x8000 - used} PRG bytes free`);
 }
